@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DiffOps — hear the difference</title>
+<style>
+  :root{--bg:#0b0e13;--panel:#131824;--line:#26314a;--txt:#e8eefc;--dim:#8fa3c8;--a:#4da3ff;--b:#ffd24d;--r:#ff5d5d}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);font-family:ui-monospace,Menlo,Consolas,monospace}
+  header{padding:18px 20px 6px} h1{font-size:20px;margin:0} h1 span{color:var(--a)}
+  p.sub{color:var(--dim);margin:4px 0 0;font-size:13px}
+  main{padding:14px 20px 30px;display:grid;gap:14px;max-width:980px;margin:0 auto}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  label{font-size:12px;color:var(--dim);letter-spacing:.08em}
+  .drop{border:1.5px dashed var(--line);border-radius:10px;padding:12px;text-align:center;color:var(--dim);font-size:13px;cursor:pointer}
+  .drop.over{border-color:var(--a);color:var(--txt)}
+  textarea{width:100%;min-height:56px;background:#0d1119;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:13px}
+  button{background:#1b2740;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;font-size:13px;cursor:pointer}
+  button:hover{border-color:var(--a)} button.primary{background:#20509e}
+  canvas{width:100%;height:110px;background:#0d1119;border-radius:8px;display:block}
+  canvas.tall{height:150px}
+  .stat{font-size:13px;color:var(--dim)} .stat b{color:var(--txt)}
+  .A{color:var(--a)} .B{color:var(--b)} .R{color:var(--r)}
+  input[type=range]{accent-color:var(--a)}
+  .foot{color:var(--dim);font-size:12px;text-align:center;padding:0 20px 24px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Diff<span>Ops</span> — hear the difference</h1>
+  <p class="sub">Any input, mechanically reduced to a DSP snapshot. Audify it, see it, null-test it. Files never leave this device.</p>
+</header>
+<main>
+  <section class="card">
+    <div class="row" style="justify-content:space-between"><label>STATE A</label><span class="stat" id="statA">nothing loaded</span></div>
+    <div class="drop" id="dropA">drop a file here, or click to choose</div>
+    <input type="file" id="fileA" hidden>
+    <textarea id="textA" placeholder="…or paste text / code / data for A"></textarea>
+    <div class="row">
+      <button id="loadTextA">Use pasted text</button>
+      <button id="playA" class="primary">▶ Play A</button>
+      <button id="playAraw">▶ Play A (raw rate)</button>
+    </div>
+    <canvas id="waveA" width="920" height="110"></canvas>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between"><label>STATE B</label><span class="stat" id="statB">nothing loaded</span></div>
+    <div class="drop" id="dropB">drop a file here, or click to choose</div>
+    <input type="file" id="fileB" hidden>
+    <textarea id="textB" placeholder="…or paste text / code / data for B"></textarea>
+    <div class="row">
+      <button id="loadTextB">Use pasted text</button>
+      <button id="playB" class="primary">▶ Play B</button>
+      <button id="playStereo">▶ Play A◀ ▶B (stereo: A left, B right)</button>
+    </div>
+    <canvas id="waveB" width="920" height="110"></canvas>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between"><label>PICTURE OVER PICTURE — THE COMPARISON</label>
+      <span class="row"><label>speed</label><input type="range" id="speed" min="1" max="30" value="8"></span></div>
+    <canvas id="stage" class="tall" width="920" height="150"></canvas>
+    <div class="row" style="margin-top:10px">
+      <button id="animate" class="primary">▶ Animate overlay</button>
+      <button id="nulltest">NULL TEST A − B</button>
+      <button id="playRes">▶ Play the difference only</button>
+    </div>
+    <p class="stat" id="verdict">Load A and B, then run the null test.</p>
+    <canvas id="waveR" width="920" height="110"></canvas>
+  </section>
+</main>
+<p class="foot">DiffOps · audification + null test · exact null only (D3) — silence, or the difference itself.</p>
+
+<script>
+"use strict";
+const AC = new (window.AudioContext || window.webkitAudioContext)();
+const S = { A:null, B:null, R:null };   // {bytes, samples(Float32Array)}
+const $ = id => document.getElementById(id);
+
+function toSamples(bytes){ // bytes -> waveform, centered (audification)
+  const s = new Float32Array(bytes.length);
+  for(let i=0;i<bytes.length;i++) s[i] = (bytes[i]-128)/128;
+  return s;
+}
+function describe(bytes){
+  let h=0; for(let i=0;i<bytes.length;i++){ h=(h*31 + bytes[i])>>>0; }
+  return bytes.length.toLocaleString()+" bytes · fingerprint "+h.toString(16).padStart(8,"0");
+}
+function draw(canvas, samples, color, overlay){
+  const ctx = canvas.getContext("2d"), W=canvas.width, H=canvas.height;
+  if(!overlay) { ctx.clearRect(0,0,W,H); ctx.strokeStyle="#26314a"; ctx.beginPath(); ctx.moveTo(0,H/2); ctx.lineTo(W,H/2); ctx.stroke(); }
+  if(!samples) return;
+  ctx.strokeStyle=color; ctx.lineWidth=1; ctx.beginPath();
+  const step = Math.max(1, Math.floor(samples.length/W));
+  for(let x=0;x<W;x++){
+    let mn=1, mx=-1; const off=x*step;
+    for(let i=0;i<step && off+i<samples.length;i++){ const v=samples[off+i]; if(v<mn)mn=v; if(v>mx)mx=v; }
+    if(mn>mx){ mn=mx=samples[Math.min(off,samples.length-1)]||0; }
+    ctx.moveTo(x, (1-(mx+1)/2)*H); ctx.lineTo(x, (1-(mn+1)/2)*H + 0.5);
+  }
+  ctx.stroke();
+}
+function setState(k, bytes){
+  S[k] = { bytes, samples: toSamples(bytes) };
+  $("stat"+k).textContent = describe(bytes);
+  draw($("wave"+k), S[k].samples, k==="A" ? "#4da3ff" : "#ffd24d");
+  drawStage(0);
+}
+function loadBytes(k, buf){ setState(k, new Uint8Array(buf)); }
+function wire(k){
+  const drop=$("drop"+k), file=$("file"+k);
+  drop.onclick=()=>file.click();
+  file.onchange=()=>{ if(file.files[0]) file.files[0].arrayBuffer().then(b=>loadBytes(k,b)); };
+  ["dragover","dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault(); drop.classList.toggle("over",ev==="dragover"); if(ev==="drop"&&e.dataTransfer.files[0]) e.dataTransfer.files[0].arrayBuffer().then(b=>loadBytes(k,b));}));
+  $("loadText"+k).onclick=()=>{ const t=$("text"+k).value; if(t) setState(k, new TextEncoder().encode(t)); };
+}
+wire("A"); wire("B");
+
+function play(samples(samples, rate){
+  if(!samples) return;
+  AC.resume();
+  const dur = Math.max(0.4, Math.min(6, samples.length / (rate||22050)));
+  const buf = AC.createBuffer(1, Math.floor(AC.sampleRate*dur), AC.sampleRate);
+  const ch = buf.getChannelData(0);
+  for(let i=0;i<ch.length;i++){ const pos = i/ch.length*samples.length; const j=Math.floor(pos), f=pos-j;
+    ch[i] = (samples[j]||0)*(1-f) + (samples[j+1]||samples[j]||0)*f; }
+  const src=AC.createBufferSource(); src.buffer=buf; src.connect(AC.destination); src.start();
+}
+$("playA").onclick=()=>S.A&&playSamples(S.A.samples);
+$("playB").onclick=()=>S.B&&playSamples(S.B.samples);
+$("playAraw").onclick=()=>S.A&&playSamples(S.A.samples, 8000);
+$("playRes").onclick=()=>S.R&&playSamples(S.R, 22050);
+$("playStereo").onclick=()=>{
+  if(!S.A||!S.B) return; AC.resume();
+  const n = Math.max(S.A.samples.length, S.B.samples.length);
+  const dur = Math.max(0.4, Math.min(6, n/22050));
+  const buf = AC.createBuffer(2, Math.floor(AC.sampleRate*dur), AC.sampleRate);
+  [S.A.samples, S.B.samples].forEach((smp,ch)=>{
+    const chd = buf.getChannelData(ch);
+    for(let i=0;i<chd.length;i++){ const pos=i/chd.length*smp.length; const j=Math.floor(pos), f=pos-j;
+      chd[i]=(smp[j]||0)*(1-f)+(smp[j+1]||smp[j]||0)*f; }
+  });
+  const src=AC.createBufferSource(); src.buffer=buf; src.connect(AC.destination); src.start();
+};
+
+function computeResidue(){
+  if(!S.A||!S.B) return null;
+  const n = Math.max(S.A.samples.length, S.B.samples.length);
+  const r = new Float32Array(n); let firstDiff=-1, diffCount=0, maxRes=0;
+  for(let i=0;i<n;i++){
+    const d = (S.A.samples[i]||0) - (S.B.samples[i]||0);
+    r[i]=d; const ad=Math.abs(d);
+    if(ad>0){ diffCount++; if(firstDiff<0) firstDiff=i; if(ad>maxRes) maxRes=ad; }
+  }
+  return { r, firstDiff, diffCount, n, maxRes };
+}
+$("nulltest").onclick=()=>{
+  const out = computeResidue(); if(!out) return;
+  S.R = out.r;
+  draw($("waveR"), out.r, "#ff5d5d");
+  const v = $("verdict");
+  if(out.diffCount===0){
+    v.innerHTML = "<b>NULL.</b> A and B are byte-for-byte identical. Silence. The same state.";
+  } else {
+    const pct = (100*out.diffCount/out.n).toFixed(1);
+    v.innerHTML = "<b>NOT NULL.</b> "+out.diffCount.toLocaleString()+" of "+out.n.toLocaleString()+
+      " positions differ ("+pct+"%). <b>First difference at position "+out.firstDiff.toLocaleString()+
+      "</b> — byte "+out.firstDiff+" of A vs B. Max residue "+out.maxRes.toFixed(2)+
+      ". Play the difference: what you hear exists in one state and not the other.";
+  }
+  drawStage(1);
+};
+function drawStage(progress){
+  const c=$("stage"); const ctx=c.getContext("2d");
+  ctx.clearRect(0,0,c.width,c.height);
+  if(S.A) draw(c, S.A.samples, "rgba(77,163,255,0.85)");
+  if(S.B) draw(c, S.B.samples, "rgba(255,210,77,0.65)", true);
+  if(progress>0){ const x=c.width*progress; ctx.strokeStyle="#e8eefc"; ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,c.height); ctx.stroke(); }
+}
+let anim=null;
+$("animate").onclick=()=>{
+  if(anim) cancelAnimationFrame(anim);
+  const sp = +$("speed").value; let p=0;
+  const stepFn=()=>{ p += sp/600; if(p>1) p=1; drawStage(p); if(p<1) anim=requestAnimationFrame(stepFn); };
+  stepFn();
+};
+</script>
+</body>
+</html>
