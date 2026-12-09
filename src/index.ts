@@ -16,6 +16,12 @@
 import { FACE } from "./face";
 
 const SR = 22050;
+const CORS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "POST, GET, OPTIONS",
+  "access-control-allow-headers": "content-type",
+};
+
 
 function decode(input: any): Uint8Array {
   if (input == null) return new Uint8Array(0);
@@ -87,12 +93,13 @@ function nulltest(a: Uint8Array, b: Uint8Array) {
 }
 
 const json = (o: any, status = 200) =>
-  new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json" } });
+  new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", ...CORS } });
 
 export default {
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     try {
+      if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
       if (req.method === "GET" && url.pathname === "/")
         return new Response(FACE, { headers: { "content-type": "text/html; charset=utf-8" } });
 
@@ -111,7 +118,7 @@ export default {
       if (req.method === "POST" && url.pathname === "/api/audify") {
         const body = await req.json<any>();
         const bytes = decode(body.data ?? body);
-        return new Response(wav(toSamples(bytes)), { headers: { "content-type": "audio/wav" } });
+        return new Response(wav(toSamples(bytes)), { headers: { "content-type": "audio/wav", ...CORS } });
       }
 
       if (req.method === "POST" && (url.pathname === "/api/nulltest" || url.pathname === "/api/nulltest/wav")) {
@@ -119,7 +126,7 @@ export default {
         const a = decode(body.a), b = decode(body.b);
         const r = nulltest(a, b);
         if (url.pathname.endsWith("/wav"))
-          return new Response(wav(r.residue), { headers: { "content-type": "audio/wav" } });
+          return new Response(wav(r.residue), { headers: { "content-type": "audio/wav", ...CORS } });
         return json({
           null: r.isNull, diffCount: r.diffCount, total: r.total,
           firstDiff: r.firstDiff, maxResidue: Math.round(r.maxResidue * 1000) / 1000,
