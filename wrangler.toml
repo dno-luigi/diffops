@@ -2,3 +2,18 @@ name = "diffops"
 main = "src/index.ts"
 compatibility_date = "2024-11-01"
 workers_dev = true
+
+# Organs, not APIs. DiffOps reaches the stack by SERVICE BINDING —
+# worker to worker, inside Cloudflare. No public URL, no edge, no
+# challenge. (Convention per lab: the ambient worker binds as PULSE.)
+[[services]]
+binding = "PULSE"
+service = "ambient"
+
+[[services]]
+binding = "ARA"
+service = "ara"
+
+[[services]]
+binding = "TRUTH"
+service = "truth"
