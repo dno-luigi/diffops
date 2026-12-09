@@ -11,3 +11,17 @@ null-test it. Files never leave the device.
 - Play the difference signal alone
 
 Exact null only. Silence, or the difference itself — nothing between.
+
+## Backend (the actual engine)
+`src/index.ts` is a Cloudflare Worker — the mechanical reductions live
+server-side; front-ends make API calls (the ecosystem's serving model).
+
+- `GET  /` — the demo face (thin client)
+- `POST /api/snapshot` `{data:{text}|{base64}}` → `{bytes, sha256, peaks, duration_samples}`
+- `POST /api/audify` → `audio/wav` of the input, played straight
+- `POST /api/nulltest` `{a, b}` → `{null, diffCount, total, firstDiff, maxResidue, sha256_a, sha256_b}`
+- `POST /api/nulltest/wav` → `audio/wav` of the difference signal alone
+
+Deploy: `npm i && npx wrangler deploy` → `diffops.<account>.workers.dev`
+(the dev origin is for the API; public faces belong on Pages, per the
+serving model).

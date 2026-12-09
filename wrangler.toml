@@ -1,0 +1,4 @@
+name = "diffops"
+main = "src/index.ts"
+compatibility_date = "2024-11-01"
+workers_dev = true
