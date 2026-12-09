@@ -186,6 +186,16 @@ $("animate").onclick=()=>{
   const stepFn=()=>{ p += sp/600; if(p>1) p=1; drawStage(p); if(p<1) anim=requestAnimationFrame(stepFn); };
   stepFn();
 };
+
+// Auto-load pasted text: typing/pasting IS loading (no extra button needed).
+["A","B"].forEach(k=>{
+  const ta = $("text"+k);
+  const load = ()=>{ const t = ta.value; if(t) setState(k, new TextEncoder().encode(t)); };
+  ta.addEventListener("input", load);
+  ta.addEventListener("paste", ()=>setTimeout(load, 0));
+  // Play also loads first, so Play can never silently do nothing.
+  $("play"+k).addEventListener("click", ()=>{ if(ta.value && !S[k]) load(); }, true);
+});
 </script>
 </body>
 </html>
